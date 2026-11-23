@@ -13,7 +13,7 @@
 #include "stm32g4xx_hal.h"
 #include "arm_math.h"
 
-#define CALIBRATION_SAMPLES 1024
+#define CALIBRATION_SAMPLES 256
 #define TWOPI 6.2831853f
 #define SQRT3 1.73205f
 #define ALIGNSTEPS 20
@@ -50,6 +50,9 @@ typedef struct {
 	volatile float ElectricalAngle;
 	uint32_t CPR; //Contagens por revolução com encoder mode
 	int16_t MechanicalCounter;
+
+	volatile uint16_t LastPulseCnt;
+	volatile int32_t AbsolutePositon;
 }Encoder;
 
 
@@ -58,7 +61,7 @@ typedef struct {
 	uint8_t PP; //Pares de polos
 	float Kt;
 	float TelMax, Imax, Vmax; // Parâmetros para limitar torque e corrente do motor
-	volatile float ialfa, ibeta, id, iq; // Corrente em alfa e beta, d e q
+	volatile float ia,ib, ialfa, ibeta, id, iq; // Corrente em alfa e beta, d e q
 
 	//Inversor trifásico associado ao motor
 	ThreePhaseInverter *Inverter;
@@ -87,9 +90,12 @@ typedef struct {
 	volatile float e_v_d_prev;
 	volatile float e_v_q_prev;
 	volatile float tel_ref_prev;
+	volatile float iqref;
+
 
 
 	uint8_t ControllerFlag; // 0 = nao config | 1 = SixStep | 2 = FOC | 3 = DTC Classico
+	volatile uint8_t PrintFlag;
 
 } Motor;
 
@@ -129,7 +135,8 @@ void UpdateBusvoltage(Motor *PMSM);
 void updateFOCController(Motor *PMSM, float ref, uint8_t mode);
 
 
-
+int32_t DetectAndConfigEncoderPPR(Motor *PMSM, float Valign);
+void updateFOCController2(Motor *PMSM, float ref, uint8_t mode);
 
 
 #endif /* INC_MOTORDRIVER_H_ */

@@ -57,6 +57,8 @@ ThreePhaseInverter inversor;
 Current_sensor PhaseA;
 Current_sensor PhaseB;
 Motor MotorRed1;
+uint8_t Jflag= 1;
+float ref = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -119,38 +121,67 @@ int main(void)
   MX_ADC2_Init();
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
-  float Vbus = 10;
+  float Vbus = 18.5;
   SetInverter(&inversor, (TIM_HandleTypeDef*[]){&htim1,&htim1,&htim1} , (uint32_t[]){TIM_CHANNEL_1,TIM_CHANNEL_2,TIM_CHANNEL_3} , (GPIO_TypeDef*[]){GPIOA,GPIOA,GPIOA}, (uint16_t[]){GPIO_PIN_2,GPIO_PIN_3,GPIO_PIN_4}, 1);
   HAL_TIM_PWM_Init(&htim1);
   HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
   HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
   HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
-  setEncoder(&encM1, &htim3, 4096);
+  setEncoder(&encM1, &htim3, 4199);
  //HAL_TIM_Encoder_Start(&htim2, TIM_CHANNEL_ALL);
-  SetCurrentSensor(&PhaseA, &hadc1, ADC_CHANNEL_1, 1);
-  SetCurrentSensor(&PhaseB, &hadc1, ADC_CHANNEL_2, 1);
-  SetMotorParameters(&MotorRed1, 0.000787, 0.01154, 0.127, 0.1, 0.85, Vbus/SQRT3, 11, &encM1);
-  SetMotorFOC(&MotorRed1,&inversor, (float[]){8.688, 3.119},(float[]){0.0914, 0.0894}, &PhaseA, &PhaseB, 100, 100000);
+  SetCurrentSensor(&PhaseA, &hadc1, ADC_CHANNEL_1, 1.117);
+  SetCurrentSensor(&PhaseB, &hadc1, ADC_CHANNEL_2, 1.117);
+  SetMotorParameters(&MotorRed1, 0.000787, 0.01154, 0.127, 0.19, 1, Vbus/SQRT3, 11, &encM1);
+  SetMotorFOC(&MotorRed1,&inversor, (float[]){4.46, 4.46*0.35},(float[]){0.00181, 0.00181*0.8278}, &PhaseA, &PhaseB, 100, 10000);
   MotorRed1.Inverter->Bus_voltage = Vbus;
+
+
+
   CalibrateCurrentOffset(&MotorRed1);
-  AlignMotor(&MotorRed1, 5);
-  ApplyVoltageVector(&MotorRed1, 2,0, Vbus, 0);
-  HAL_TIM_OC_Start_IT(&htim1, TIM_CHANNEL_4);
+  DetectAndConfigEncoderPPR(&MotorRed1, 3);
+
+  MotorRed1.encoder->LastPulseCnt = 0;
+  MotorRed1.encoder->AbsolutePositon = 0;
+  MotorRed1.encoder->MechanicalAngle = 0.0f;
+  MotorRed1.encoder->ElectricalAngle = 0.0f;
+  MotorRed1.encoder->MechanicalCounter = 0;
+  HAL_ADCEx_InjectedStart_IT(&hadc1);
+
+
+  __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_5, htim1.Instance->ARR - 5);
+  HAL_TIM_OC_Start(&htim1, TIM_CHANNEL_5);
+  //ApplyVoltageVector(&MotorRed1, 2,0, Vbus, 0);me f
+  //HAL_TIM_OC_Start_IT(&htim1, TIM_CHANNEL_4);
+  //ApplyVoltageVector(&MotorRed1, 0.0f, 0.0f, Vbus, 0.0f);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-
-  uint32_t now = 0, next_blink = 50;
+  uint32_t now = 0, next_blink = 5, contador = 0;
   while (1)
   {
 	  now = uwTick;
 	  if  (now >= next_blink){
-		 HAL_GPIO_TogglePin(LED_Board_GPIO_Port,LED_Board_Pin);
-		 //updateEncoder(&MotorRed1);
-		 //printf("ENcoder %f\r\n",MotorRed1.encoder->MechanicalAngle);
-		 //printf("Fase B %d\r\n",MotorRed1.PhaseB->Offset);
-		 next_blink = now+50;
+		  if(contador>300 && contador<=500){
+			  ref=4*TWOPI;
+		  }
+		  if(contador>500 && contador<=700){
+			  ref = 2*TWOPI;
+		  } else if(contador >700){
+			  contador = 0;
+			  Jflag = 0;
+		  }
+
+		 contador +=1;
+		 next_blink = now+5;
+	  }
+	  if(MotorRed1.PrintFlag == 1){
+		  printf("%.3f,%.3f,%.3f\r\n",
+				 ref,
+				 MotorRed1.AngularSpeed,
+				 MotorRed1.iq);
+		  MotorRed1.PrintFlag = 0;
 	  }
     /* USER CODE END WHILE */
 
@@ -216,14 +247,19 @@ int _write(int file, char *ptr, int len)
 }
 
 
-void HAL_TIM_OC_DelayElapsedCallback(TIM_HandleTypeDef *htim)
+
+
+
+void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
-    if (htim->Instance == TIM1)
+    if (hadc->Instance == ADC1)
     {
-        if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_4)
-        {
-            //updateFOCController(&MotorRed1, 0.05, 0);
-        }
+
+
+		updateFOCController(&MotorRed1,ref,1);
+
+
+
     }
 }
 
