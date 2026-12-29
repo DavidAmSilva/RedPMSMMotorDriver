@@ -54,6 +54,22 @@ typedef struct {
 	volatile int32_t AbsolutePositon;
 }Encoder;
 
+typedef enum{
+	MOTOR_STATE_UNINIT =0,
+	MOTOR_STATE_HIZ,
+	MOTOR_STATE_ALIGNING,
+	MOTOR_STATE_READY,
+	MOTOR_STATE_ERROR
+} Motor_state_t;
+
+typedef enum{
+	CONTROLLER_UNINIT=0,
+	CONTROLLER_FOC,
+	CONTROLLER_FOC_OLCURRENT,
+	CONTROLLER_DTC,
+	CONTROLLER_SIXSTEP
+}Control_Strategy_t;
+
 
 typedef struct {
 	float L, Phy_nom; // Indutância do motor (Considerando apenas indutancia total em alphabeta), Fluxo nominal do motor e Constante de velocidade do motor
@@ -83,24 +99,14 @@ typedef struct {
 	uint32_t elecTs;
 	uint32_t MechanicalTsRatio;
 
-
-
 	float Mechanical_controller[2];
 	float Electrical_controller[2];
 	float HysteresysBands[2];
 	volatile uint32_t controller_counter;
-	// Valores anteriores de controlador
-	volatile float e_error_d_prev;
-	volatile float e_error_q_prev;
-	volatile float m_error_prev;
-	volatile float e_v_d_prev;
-	volatile float e_v_q_prev;
-	volatile float tel_ref_prev;
 	volatile float iqref;
 
-
-
-	uint8_t ControllerFlag; // 0 = nao config | 1 = SixStep | 2 = FOC | 3 = DTC Classico
+	Motor_state_t MotorState;
+	Control_Strategy_t ControlStategy;
 	volatile uint8_t PrintFlag;
 
 } Motor;
@@ -112,21 +118,6 @@ typedef enum{
 	DRIVER_ERROR
 } Driver_Status_t;
 
-typedef enum{
-	MOTOR_STATE_UNINIT =0,
-	MOTOR_STATE_HIZ,
-	MOTOR_STATE_ALIGNING,
-	MOTOR_STATE_READY,
-	MOTOR_STATE_ERROR
-} Motor_state_t;
-
-typedef enum{
-	CONTROLLER_UNINIT=0,
-	CONTROLLER_FOC,
-	CONTROLLER_FOC_OLCURRENT,
-	CONTROLLER_DTC,
-	CONTROLLER_SIXSTEP
-}Control_Strategy_t;
 
 //Funções para Inversor de frequência
 void SetInverter(ThreePhaseInverter* Inverter,  TIM_HandleTypeDef *TimersABC[], uint32_t ChannelABC[], GPIO_TypeDef *EnablePorts[], uint16_t EnablePins[]);

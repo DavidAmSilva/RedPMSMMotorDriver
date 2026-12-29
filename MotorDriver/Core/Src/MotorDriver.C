@@ -58,31 +58,27 @@ void SetMotorParameters(Motor *PMSM , float L, float Phy, float Kt,float Telmax,
 	PMSM->TelMax = Telmax;
 	PMSM->Imax = Imax;
 	PMSM->PP=PolePairs;
-	PMSM->ControllerFlag = 0;
 	PMSM->AngularSpeed = 0;
 	PMSM->encoder = encoder;
 	PMSM->Kt = Kt;
 	PMSM->Vmax = Vmax;
-	PMSM->tel_ref_prev = 0;
-	PMSM->m_error_prev = 0;
-	PMSM->e_v_q_prev = 0;
-	PMSM->e_v_d_prev = 0;
-	PMSM->e_error_d_prev = 0;
-	PMSM->e_error_q_prev = 0;
 	PMSM->PrintFlag = 0;
 }
 
 void SetMotorFOC(Motor *PMSM, ThreePhaseInverter* Inverter, float ElectricalController[],float MechanicalController[], Current_sensor *PhaseA, Current_sensor *PhaseB ,uint32_t ElectricalTs, uint32_t MechanicalTs){
-	for(uint8_t i=0;i<2;i++){
-		PMSM->Electrical_controller[i] =ElectricalController[i];
-		PMSM->Mechanical_controller[i] =MechanicalController[i];
-	};
+
+	//Configurando controladores PI elétricos
+	PI_Init(&(PMSM->ElectricalController_d), ElectricalController[0], ElectricalController[1], -PMSM->Vmax, PMSM->Vmax);
+	PI_Init(&(PMSM->ElectricalController_q), ElectricalController[0], ElectricalController[1], -PMSM->Vmax, PMSM->Vmax);
+
+	//Configurando PI de velocidade
+	PI_Init(&(PMSM->SpeedController), MechanicalController[0], MechanicalController[1], -PMSM->TelMax, PMSM->TelMax);
+
 	PMSM->Inverter = Inverter;
 	PMSM->PhaseA = PhaseA;
 	PMSM->PhaseB = PhaseB;
 	PMSM->id=0;
 	PMSM->iq=0;
-	PMSM->ControllerFlag = 2;
 	PMSM->MechanicalTsRatio = MechanicalTs/ElectricalTs;
 	PMSM->MechTs = MechanicalTs;
 	PMSM->elecTs = ElectricalTs;
@@ -98,7 +94,6 @@ void SetMotorClassicalDTC(Motor *PMSM, float HyteresysBands[],float MechanicalCo
 	PMSM->PhaseB = PhaseB;
 	PMSM->ialfa=0;
 	PMSM->ibeta=0;
-	PMSM->ControllerFlag = 3;
 	PMSM->MechanicalTsRatio = MechanicalTs/ElectricalTs;
 }
 
@@ -106,7 +101,6 @@ void SetMotorSixStep(Motor *PMSM, float MechanicalController[], uint32_t Mechani
 	for (uint8_t i=0;i<2;i++){
 		PMSM->Mechanical_controller[i] = MechanicalController[i];
 	};
-	PMSM->ControllerFlag = 1;
 	PMSM->MechanicalTsRatio = MechanicalTs/InterruptTs;
 }
 
@@ -280,7 +274,7 @@ void updateEncoder(Motor *PMSM){
 void updateFOCController(Motor *PMSM, volatile float ref, uint8_t mode){
 
 	float ia=0,ib=0,ialfa = 0,ibeta = 0,id =0,iq=0;
-	float m_error = 0, vdref=0, vqref=0;
+	float vdref=0, vqref=0;
 	float tel_ref=0;
 
 	updateEncoder(PMSM);
@@ -303,15 +297,7 @@ void updateFOCController(Motor *PMSM, volatile float ref, uint8_t mode){
 		if (mode ==0){ //Controlador de torque
 				PMSM->iqref = 0.66666f*(ref/(PMSM->PP*PMSM->Phy_nom)); // (2/3)*(Tel/Kt)
 		} else if (mode == 1){ // Controlador de velocidade anti-windup
-			m_error = ref - PMSM->AngularSpeed;
-			tel_ref = PMSM->tel_ref_prev + PMSM->Mechanical_controller[0]*m_error -  PMSM->Mechanical_controller[1]*PMSM->m_error_prev;
-			PMSM->m_error_prev =  m_error;
-				if (tel_ref> PMSM->TelMax){
-					tel_ref = PMSM->TelMax;
-				} else if (tel_ref< -PMSM->TelMax){
-					tel_ref = -PMSM->TelMax;
-				}
-			PMSM->tel_ref_prev = tel_ref;
+			tel_ref = PI_Update(&(PMSM->SpeedController), ref - PMSM->AngularSpeed);
 			PMSM->iqref =  0.66666f*tel_ref/(PMSM->PP*PMSM->Phy_nom);
 		}
 		PMSM->PrintFlag = 1;
