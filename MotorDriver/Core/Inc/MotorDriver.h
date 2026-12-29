@@ -76,8 +76,8 @@ typedef struct {
 
 	// Controladores -> NOVA REVISÃO
 	PI_Controller SpeedController;
-	PI_Controller ElectricalController;
-
+	PI_Controller ElectricalController_d;
+	PI_Controller ElectricalController_q;
 	//Controladores //
 	uint32_t MechTs;
 	uint32_t elecTs;

@@ -275,11 +275,14 @@ void updateEncoder(Motor *PMSM){
 
 	PMSM->encoder->MechanicalCounter += count;
 }
+
 //Mode == 0 -> Torque control // Mode == 1 -> Speed control
 void updateFOCController(Motor *PMSM, volatile float ref, uint8_t mode){
+
 	float ia=0,ib=0,ialfa = 0,ibeta = 0,id =0,iq=0;
-	float e_errord =0, e_errorq = 0, m_error = 0, vdref=0, vqref=0;
+	float m_error = 0, vdref=0, vqref=0;
 	float tel_ref=0;
+
 	updateEncoder(PMSM);
 	ReadMotorCurrents(PMSM, &ia, &ib);
 	PMSM->ia = ia;
@@ -296,6 +299,7 @@ void updateFOCController(Motor *PMSM, volatile float ref, uint8_t mode){
 		PMSM->controller_counter = 0;
 		PMSM->AngularSpeed = (PMSM->encoder->MechanicalCounter*TWOPI)/(PMSM->MechTs*0.000001f*PMSM->encoder->CPR);
 		PMSM->encoder->MechanicalCounter = 0;
+
 		if (mode ==0){ //Controlador de torque
 				PMSM->iqref = 0.66666f*(ref/(PMSM->PP*PMSM->Phy_nom)); // (2/3)*(Tel/Kt)
 		} else if (mode == 1){ // Controlador de velocidade anti-windup
@@ -312,38 +316,20 @@ void updateFOCController(Motor *PMSM, volatile float ref, uint8_t mode){
 		}
 		PMSM->PrintFlag = 1;
 	}
-	e_errord = -PMSM->id;
+
 	if(PMSM->iqref > PMSM->Imax){
 		PMSM->iqref = PMSM->Imax;
 	} else if (PMSM->iqref < -PMSM->Imax) {
 		PMSM->iqref = -PMSM->Imax;
 	}
 
+	vdref = PI_Update(&(PMSM->ElectricalController_d), -PMSM->id);
+	vqref = PI_Update(&(PMSM->ElectricalController_q), PMSM->iqref - PMSM->iq);
 
-	e_errorq = PMSM->iqref - PMSM->iq;
-	//Implementar contrlador eletrico + SVPWM
-	vdref = PMSM->e_v_d_prev + PMSM->Electrical_controller[0]*e_errord - PMSM->Electrical_controller[1]*PMSM->e_error_d_prev;
-	vqref = PMSM->e_v_q_prev + PMSM->Electrical_controller[0]*e_errorq - PMSM->Electrical_controller[1]*PMSM->e_error_q_prev;
+	Vector_Limit(&vdref,&vqref,PMSM->Vmax);
 
-
-	PMSM->e_error_d_prev = e_errord;
-	PMSM->e_error_q_prev = e_errorq;
-
-
-
-	if (vdref > PMSM->Vmax){
-		vdref = PMSM->Vmax;
-	} else if (vdref < -PMSM->Vmax){
-		vdref = -PMSM->Vmax;
-	}
-	PMSM->e_v_d_prev = vdref;
-
-	if (vqref > PMSM->Vmax){
-		vqref = PMSM->Vmax;
-	} else if (vqref < -PMSM->Vmax){
-		vqref = -PMSM->Vmax;
-	}
-	PMSM->e_v_q_prev = vqref;
+	PMSM->ElectricalController_d.out_prev = vdref;
+	PMSM->ElectricalController_q.out_prev = vqref;
 
 
 	vdref = vdref - PMSM->PP * PMSM->AngularSpeed * PMSM->L * PMSM->iq;
