@@ -11,22 +11,20 @@
 #include "gpio.h"
 #include "tim.h"
 #include "stm32g4xx_hal.h"
-#include "arm_math.h"
+
+#include "Motor_Math.h"
 
 #define CALIBRATION_SAMPLES 256
-#define TWOPI 6.2831853f
-#define SQRT3 1.73205f
 #define ALIGNSTEPS 20
 #define ADCSTEPS 4095.0f
-#define VDDA 3.3
+#define VDDA 3.3f
 
 typedef struct {
 
-	TIM_HandleTypeDef *INTimer[3];
-	uint32_t INChannel[3];
-	GPIO_TypeDef *ENPort[3];
-	uint16_t ENPin[3];
-	uint8_t dutyMode;
+	TIM_HandleTypeDef *INTimer[3]; //Periférico Timer responsável por cada PWM
+	uint32_t INChannel[3]; // Canal de timer responsável por cada PWM
+	GPIO_TypeDef *ENPort[3]; // Porta para enable de cada canal
+	uint16_t ENPin[3]; // Pino enable de cada canal
 
 	ADC_HandleTypeDef *Busvoltage_ADCHandler;
 	uint32_t BusvoltageADC_channel;
@@ -35,6 +33,7 @@ typedef struct {
 	float Bus_voltage;
 
 } ThreePhaseInverter;
+
 
 typedef struct {
 	ADC_HandleTypeDef *ADCHandler;
@@ -75,10 +74,17 @@ typedef struct {
 	Current_sensor *PhaseA;
 	Current_sensor *PhaseB;
 
+	// Controladores -> NOVA REVISÃO
+	PI_Controller SpeedController;
+	PI_Controller ElectricalController;
+
 	//Controladores //
 	uint32_t MechTs;
 	uint32_t elecTs;
 	uint32_t MechanicalTsRatio;
+
+
+
 	float Mechanical_controller[2];
 	float Electrical_controller[2];
 	float HysteresysBands[2];
@@ -99,8 +105,31 @@ typedef struct {
 
 } Motor;
 
+//Trazer mais retornos para a biblioteca
+typedef enum{
+	DRIVER_OK =0,
+	DRIVER_ERROR_NULLPOINTER,
+	DRIVER_ERROR
+} Driver_Status_t;
+
+typedef enum{
+	MOTOR_STATE_UNINIT =0,
+	MOTOR_STATE_HIZ,
+	MOTOR_STATE_ALIGNING,
+	MOTOR_STATE_READY,
+	MOTOR_STATE_ERROR
+} Motor_state_t;
+
+typedef enum{
+	CONTROLLER_UNINIT=0,
+	CONTROLLER_FOC,
+	CONTROLLER_FOC_OLCURRENT,
+	CONTROLLER_DTC,
+	CONTROLLER_SIXSTEP
+}Control_Strategy_t;
+
 //Funções para Inversor de frequência
-void SetInverter(ThreePhaseInverter* Inverter,  TIM_HandleTypeDef *TimersABC[], uint32_t ChannelABC[], GPIO_TypeDef *EnablePorts[], uint16_t EnablePins[], uint8_t PWMMode);
+void SetInverter(ThreePhaseInverter* Inverter,  TIM_HandleTypeDef *TimersABC[], uint32_t ChannelABC[], GPIO_TypeDef *EnablePorts[], uint16_t EnablePins[]);
 void InverterStartPWM(ThreePhaseInverter *Inverter);
 void SetInverterBusVoltage(ThreePhaseInverter *Inverter, float BusVoltage);
 void SetInverterBusVoltageADC(ThreePhaseInverter *Inverter, ADC_HandleTypeDef *ADCHandler, uint32_t ADCChannel);
@@ -114,8 +143,6 @@ void SetMotorFOC(Motor *PMSM, ThreePhaseInverter* Inverter, float ElectricalCont
 void SetMotorClassicalDTC(Motor *PMSM, float HyteresysBands[],float MechanicalController[], Current_sensor *PhaseA, Current_sensor *PhaseB,uint32_t ElectricalTs, uint32_t MechanicalTs);
 void SetMotorSixStep(Motor *PMSM, float MechanicalController[], uint32_t MechanicalTs,uint32_t InterruptTs);
 
-
-void SVPWM(float Va, float Vb, float Vc, float Vbus ,float dutyCycles[]);
 
 //Funcoes voltadas para alinhamento do rotor
 void ApplyVoltageVector (Motor *PMSM, float Vd, float Vq, float Vbus, float angleRad);
@@ -136,7 +163,7 @@ void updateFOCController(Motor *PMSM, float ref, uint8_t mode);
 
 
 int32_t DetectAndConfigEncoderPPR(Motor *PMSM, float Valign);
-void updateFOCController2(Motor *PMSM, float ref, uint8_t mode);
+
 
 
 #endif /* INC_MOTORDRIVER_H_ */

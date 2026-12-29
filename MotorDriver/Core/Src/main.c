@@ -122,11 +122,12 @@ int main(void)
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
   float Vbus = 18.5;
-  SetInverter(&inversor, (TIM_HandleTypeDef*[]){&htim1,&htim1,&htim1} , (uint32_t[]){TIM_CHANNEL_1,TIM_CHANNEL_2,TIM_CHANNEL_3} , (GPIO_TypeDef*[]){GPIOA,GPIOA,GPIOA}, (uint16_t[]){GPIO_PIN_2,GPIO_PIN_3,GPIO_PIN_4}, 1);
+  SetInverter(&inversor, (TIM_HandleTypeDef*[]){&htim1,&htim1,&htim1} , (uint32_t[]){TIM_CHANNEL_1,TIM_CHANNEL_2,TIM_CHANNEL_3} , (GPIO_TypeDef*[]){GPIOA,GPIOA,GPIOA}, (uint16_t[]){GPIO_PIN_2,GPIO_PIN_3,GPIO_PIN_4});
   HAL_TIM_PWM_Init(&htim1);
   HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
   HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
   HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
+
   setEncoder(&encM1, &htim3, 4199);
  //HAL_TIM_Encoder_Start(&htim2, TIM_CHANNEL_ALL);
   SetCurrentSensor(&PhaseA, &hadc1, ADC_CHANNEL_1, 1.117);
@@ -164,10 +165,10 @@ int main(void)
 	  now = uwTick;
 	  if  (now >= next_blink){
 		  if(contador>300 && contador<=500){
-			  ref=4*TWOPI;
+			  ref=0.015;
 		  }
 		  if(contador>500 && contador<=700){
-			  ref = 2*TWOPI;
+			  ref = 0.015;
 		  } else if(contador >700){
 			  contador = 0;
 			  Jflag = 0;
@@ -256,7 +257,7 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     {
 
 
-		updateFOCController(&MotorRed1,ref,1);
+		updateFOCController(&MotorRed1,ref,0);
 
 
 

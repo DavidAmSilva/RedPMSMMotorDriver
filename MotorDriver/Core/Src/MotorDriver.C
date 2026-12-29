@@ -10,7 +10,7 @@
 
 extern void MX_ADC1_Init(void);
 
-void SetInverter(ThreePhaseInverter* Inverter,  TIM_HandleTypeDef *TimersABC[], uint32_t ChannelABC[], GPIO_TypeDef *EnablePorts[], uint16_t EnablePins[], uint8_t PWMMode){
+void SetInverter(ThreePhaseInverter* Inverter,  TIM_HandleTypeDef *TimersABC[], uint32_t ChannelABC[], GPIO_TypeDef *EnablePorts[], uint16_t EnablePins[]){
 	for (uint8_t i=0;i<3;i++){
 		Inverter->INTimer[i] = TimersABC[i];
 		Inverter->INChannel[i] = ChannelABC[i];
@@ -18,7 +18,6 @@ void SetInverter(ThreePhaseInverter* Inverter,  TIM_HandleTypeDef *TimersABC[], 
 		Inverter->ENPin[i] = EnablePins[i];
 	};
 	Inverter->BusVoltageADC_flag = 0;
-	Inverter->dutyMode = PWMMode;
 };
 
 void SetPWM(TIM_HandleTypeDef *Timer, uint32_t Channel, float dutyCycle){
@@ -31,7 +30,6 @@ void SetPWM(TIM_HandleTypeDef *Timer, uint32_t Channel, float dutyCycle){
 	} else{
 		CCR = ARR;
 	}
-
 	__HAL_TIM_SET_COMPARE(Timer, Channel, CCR);
 }
 
@@ -51,7 +49,7 @@ void setEncoder(Encoder *encoder, TIM_HandleTypeDef *Timer,uint16_t PPR ){
 void SetCurrentSensor (Current_sensor *Sensor, ADC_HandleTypeDef *ADCHandler, uint32_t ADCChannel, float CurrentGain ){
 	Sensor->ADCHandler = ADCHandler;
 	Sensor->channel = ADCChannel;
-	Sensor->currentGain = CurrentGain;
+	Sensor->currentGain = CurrentGain; // V/A
 }
 
 void SetMotorParameters(Motor *PMSM , float L, float Phy, float Kt,float Telmax, float Imax, float Vmax, uint8_t PolePairs, Encoder *encoder){
@@ -114,31 +112,6 @@ void SetMotorSixStep(Motor *PMSM, float MechanicalController[], uint32_t Mechani
 
 
 
-void SVPWM(float Va, float Vb, float Vc, float Vmax ,float dutyCycles[]){
-	Va=(Va/Vmax);
-	Vb=(Vb/Vmax);
-	Vc=(Vc/Vmax);
-	float Vbiggest = Va;
-	if(Vb> Vbiggest) Vbiggest = Vb;
-	if(Vc>Vbiggest) Vbiggest = Vc;
-
-	float Vmin = Va;
-	if(Vb< Vmin) Vmin = Vb;
-	if(Vc< Vmin) Vmin = Vc;
-
-	float V_offset = -0.5f*(Vbiggest + Vmin);
-
-	float va_mod = 1.1547*(Va + V_offset);
-	float vb_mod = 1.1547*(Vb + V_offset);
-	float vc_mod = 1.1547*(Vc + V_offset);
-
-
-	dutyCycles[0] = 0.5f*(va_mod+1);
-	dutyCycles[1] = 0.5f*(vb_mod+1);
-	dutyCycles[2] = 0.5f*(vc_mod+1);
-
-}
-
 void ApplyVoltageVector (Motor *PMSM, float Vd, float Vq, float Vmax, float angleRad){
 	float Valfa = 0;
 	float Vbeta = 0;
@@ -157,7 +130,6 @@ void ApplyVoltageVector (Motor *PMSM, float Vd, float Vq, float Vmax, float angl
 		HAL_GPIO_WritePin(PMSM->Inverter->ENPort[i], PMSM->Inverter->ENPin[i], GPIO_PIN_SET); // Passar função para "enable" de FOC
 		SetPWM(PMSM->Inverter->INTimer[i], PMSM->Inverter->INChannel[i], dutyCycles[i]);
 	}
-
 }
 
 void AlignMotor (Motor *PMSM, float Valign){
@@ -304,9 +276,9 @@ void updateEncoder(Motor *PMSM){
 	PMSM->encoder->MechanicalCounter += count;
 }
 //Mode == 0 -> Torque control // Mode == 1 -> Speed control
-void updateFOCController(Motor *PMSM, float ref, uint8_t mode){
+void updateFOCController(Motor *PMSM, volatile float ref, uint8_t mode){
 	float ia=0,ib=0,ialfa = 0,ibeta = 0,id =0,iq=0;
-	float e_errord =0, e_errorq = 0, m_error = 0, vdref=0, vqref=0; //Declarando erros mecânicos e elétricos
+	float e_errord =0, e_errorq = 0, m_error = 0, vdref=0, vqref=0;
 	float tel_ref=0;
 	updateEncoder(PMSM);
 	ReadMotorCurrents(PMSM, &ia, &ib);
@@ -324,9 +296,9 @@ void updateFOCController(Motor *PMSM, float ref, uint8_t mode){
 		PMSM->controller_counter = 0;
 		PMSM->AngularSpeed = (PMSM->encoder->MechanicalCounter*TWOPI)/(PMSM->MechTs*0.000001f*PMSM->encoder->CPR);
 		PMSM->encoder->MechanicalCounter = 0;
-		if (mode ==0){
+		if (mode ==0){ //Controlador de torque
 				PMSM->iqref = 0.66666f*(ref/(PMSM->PP*PMSM->Phy_nom)); // (2/3)*(Tel/Kt)
-		} else if (mode == 1){
+		} else if (mode == 1){ // Controlador de velocidade anti-windup
 			m_error = ref - PMSM->AngularSpeed;
 			tel_ref = PMSM->tel_ref_prev + PMSM->Mechanical_controller[0]*m_error -  PMSM->Mechanical_controller[1]*PMSM->m_error_prev;
 			PMSM->m_error_prev =  m_error;
@@ -378,12 +350,8 @@ void updateFOCController(Motor *PMSM, float ref, uint8_t mode){
 	vqref = vqref + PMSM->PP * PMSM->AngularSpeed * (PMSM->L * PMSM->id + PMSM->Phy_nom);
 
 
-	//vdref = 0;
-	//vqref = 2;
-
 	ApplyVoltageVector(PMSM, vdref, vqref, PMSM->Vmax, PMSM->encoder->ElectricalAngle);
 	PMSM->controller_counter += 1;
-	//ApplyVoltageVector(PMSM, 2, 0,  PMSM->Vmax, 0);
 
 }
 
@@ -462,94 +430,6 @@ int32_t DetectAndConfigEncoderPPR(Motor *PMSM, float Valign) {
 
     // Retorna o delta bruto
     return delta_counts;
-}
-
-void updateFOCController2(Motor *PMSM, float ref, uint8_t mode){
-	float ia=0,ib=0,ialfa = 0,ibeta = 0,id =0,iq=0;
-	float e_errord =0, e_errorq = 0, m_error = 0, vdref=0, vqref=0; //Declarando erros mecânicos e elétricos
-	float tel_ref=0;
-	updateEncoder(PMSM);
-	ReadMotorCurrents(PMSM, &ia, &ib);
-	PMSM->ia = ia;
-	PMSM->ib = ib;
-	arm_clarke_f32(ia, ib,&ialfa ,&ibeta);
-	PMSM->ialfa = ialfa;
-	PMSM->ibeta = ibeta;
-	arm_park_f32(PMSM->ialfa, PMSM->ibeta, &id, &iq, arm_sin_f32(PMSM->encoder->ElectricalAngle), arm_cos_f32(PMSM->encoder->ElectricalAngle));
-	PMSM->id = id;
-	PMSM->iq = iq;
-
-	if(PMSM->controller_counter>= PMSM->MechanicalTsRatio - 1){
-
-		PMSM->controller_counter = 0;
-		PMSM->AngularSpeed = (PMSM->encoder->MechanicalCounter*TWOPI)/(PMSM->MechTs*0.000001f*PMSM->encoder->CPR);
-		PMSM->encoder->MechanicalCounter = 0;
-		if (mode ==0){
-				PMSM->iqref = 0.66666f*(ref/(PMSM->PP*PMSM->Phy_nom)); // (2/3)*(Tel/Kt)
-		} else if (mode == 1){
-			m_error = ref - PMSM->AngularSpeed;
-			//Implementar controaldor mecânico
-			tel_ref = PMSM->tel_ref_prev + PMSM->Mechanical_controller[0]*m_error -  PMSM->Mechanical_controller[1]*PMSM->m_error_prev;
-			PMSM->m_error_prev =  m_error;
-			//Saturando o torque
-				if (tel_ref> PMSM->TelMax){
-					tel_ref = PMSM->TelMax;
-				} else if (tel_ref< -PMSM->TelMax){
-					tel_ref = -PMSM->TelMax;
-				}
-			PMSM->tel_ref_prev = tel_ref;
-			PMSM->iqref =  0.66666f*tel_ref/(PMSM->PP*PMSM->Phy_nom);
-		}
-		PMSM->PrintFlag = 1;
-	}
-	e_errord = -PMSM->id;
-	if(PMSM->iqref > PMSM->Imax){
-		PMSM->iqref = PMSM->Imax;
-	} else if (PMSM->iqref < -PMSM->Imax) {
-		PMSM->iqref = -PMSM->Imax;
-	}
-
-
-	e_errorq = PMSM->iqref - PMSM->iq;
-	//Implementar contrlador eletrico + SVPWM
-	vdref = PMSM->e_v_d_prev + PMSM->Electrical_controller[0]*e_errord - PMSM->Electrical_controller[1]*PMSM->e_error_d_prev;
-	vqref = PMSM->e_v_q_prev + PMSM->Electrical_controller[0]*e_errorq - PMSM->Electrical_controller[1]*PMSM->e_error_q_prev;
-
-
-	PMSM->e_error_d_prev = e_errord;
-	PMSM->e_error_q_prev = e_errorq;
-
-
-
-	if (vdref > PMSM->Vmax){
-		vdref = PMSM->Vmax;
-	} else if (vdref < -PMSM->Vmax){
-		vdref = -PMSM->Vmax;
-	}
-	PMSM->e_v_d_prev = vdref;
-
-	if (vqref > PMSM->Vmax){
-		vqref = PMSM->Vmax;
-	} else if (vqref < -PMSM->Vmax){
-		vqref = -PMSM->Vmax;
-	}
-	PMSM->e_v_q_prev = vqref;
-
-
-	vdref = vdref - PMSM->PP * PMSM->AngularSpeed * PMSM->L * PMSM->iq;
-	vqref = vqref + PMSM->PP * PMSM->AngularSpeed * (PMSM->L * PMSM->id + PMSM->Phy_nom);
-
-
-	//vdref = 0;
-	//vqref = 2;
-
-	//ApplyVoltageVector(PMSM, vdref, vqref, PMSM->Vmax, PMSM->encoder->ElectricalAngle);
-	for(uint8_t i = 0;i<3;i++){
-		HAL_GPIO_WritePin(PMSM->Inverter->ENPort[i], PMSM->Inverter->ENPin[i], 0);
-	}
-	PMSM->controller_counter += 1;
-	//ApplyVoltageVector(PMSM, 2, 0,  PMSM->Vmax, 0);
-
 }
 
 
